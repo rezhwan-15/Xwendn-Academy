@@ -19,6 +19,7 @@ import {
   type EphemeralChatMessage,
   type RoomParticipant,
 } from '../utils/studyRoomLogic';
+import cozyNightStudyImg from '../assets/images/cozy_night_study_room_1798658631266.jpg';
 import { CozyStudyIllustration } from './CozyStudyIllustration';
 
 interface StudyRoomViewProps {
@@ -527,7 +528,7 @@ export function StudyRoomView({ user, onGoHome }: StudyRoomViewProps) {
               <CozyStudyIllustration className="h-60 w-full sm:h-72" />
             ) : (
               <img
-                src="/src/assets/images/cozy_night_study_room_1798658631266.jpg"
+                src={cozyNightStudyImg}
                 alt="ژووری خوێندنی شەوانی خوێندن"
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
