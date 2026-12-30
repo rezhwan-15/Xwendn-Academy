@@ -1,0 +1,6 @@
+{
+  "name": "شەوچرا",
+  "description": "بەرنامەی خوێندن و فلاشکارد بۆ وانەکانی کوردی، ئینگلیزی، عەرەبی، مێژوو، جوگرافیا، ئابووری و بیرکاری",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSubject(subjectId) {
+      return subjectId in ['kurdish', 'english', 'arabic', 'history', 'geography', 'economics', 'math'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeck(data, userId, deckId) {
+      return data.keys().hasAll(['id', 'ownerId', 'subjectId', 'topicName', 'cardCount', 'masteredCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'subjectId', 'topicName', 'cardCount', 'masteredCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == deckId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.subjectId is string
+        && data.subjectId.size() <= 32
+        && isValidSubject(data.subjectId)
+        && data.topicName is string
+        && data.topicName.size() >= 1
+        && data.topicName.size() <= 120
+        && data.cardCount is int
+        && data.cardCount >= 0
+        && data.cardCount <= 5000
+        && data.masteredCount is int
+        && data.masteredCount >= 0
+        && data.masteredCount <= data.cardCount
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCard(data, userId, deckId, cardId) {
+      return data.keys().hasAll(['id', 'deckId', 'ownerId', 'front', 'back', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'deckId', 'ownerId', 'front', 'back', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == cardId
+        && isValidId(data.deckId)
+        && data.deckId == deckId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.front is string
+        && data.front.size() >= 1
+        && data.front.size() <= 800
+        && data.back is string
+        && data.back.size() >= 1
+        && data.back.size() <= 1500
+        && data.status is string
+        && data.status.size() <= 16
+        && data.status in ['learning', 'mastered']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId) && existing().uid == request.auth.uid;
+
+      match /decks/{deckId} {
+        allow get: if isValidId(userId)
+          && isValidId(deckId)
+          && isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(deckId)
+          && isVerifiedOwner(userId)
+          && isValidDeck(incoming(), userId, deckId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(deckId)
+          && isVerifiedOwner(userId)
+          && isValidDeck(incoming(), userId, deckId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['topicName', 'subjectId', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['cardCount', 'masteredCount', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId)
+          && isValidId(deckId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        match /cards/{cardId} {
+          allow get: if isValidId(userId)
+            && isValidId(deckId)
+            && isValidId(cardId)
+            && isOwner(userId)
+            && resource.data.ownerId == request.auth.uid;
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId)
+            && isValidId(deckId)
+            && isValidId(cardId)
+            && isVerifiedOwner(userId)
+            && isValidCard(incoming(), userId, deckId, cardId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/decks/$(deckId));
+          allow update: if isValidId(userId)
+            && isValidId(deckId)
+            && isValidId(cardId)
+            && isVerifiedOwner(userId)
+            && isValidCard(incoming(), userId, deckId, cardId)
+            && incoming().id == existing().id
+            && incoming().deckId == existing().deckId
+            && incoming().ownerId == existing().ownerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['front', 'back', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['front', 'back', 'status', 'updatedAt'])
+            );
+          allow delete: if isValidId(userId)
+            && isValidId(deckId)
+            && isValidId(cardId)
+            && isVerifiedOwner(userId)
+            && existing().ownerId == request.auth.uid;
+        }
+      }
+    }
+  }
+}
